@@ -1,55 +1,8 @@
+
+
 <?php
-// SDC310L Week 3 - Product Catalog
-session_start();
-require_once __DIR__ . "/products.php";
-
-if (!isset($_SESSION["cart"])) {
-    $_SESSION["cart"] = [];
-}
-
-if (!isset($_SESSION["csrf"])) {
-    $_SESSION["csrf"] = bin2hex(random_bytes(32));
-}
-
-// Handle cart actions
-if ($_SERVER["REQUEST_METHOD"] === "POST") {
-    if (!hash_equals($_SESSION["csrf"], $_POST["csrf"] ?? "")) {
-        http_response_code(403);
-        exit("Invalid form submission.");
-    }
-
-    $id = filter_var(
-        $_POST["product_id"] ?? null,
-        FILTER_VALIDATE_INT
-    );
-
-    $action = $_POST["action"] ?? "";
-
-    if ($id && $id > 0 && getProduct($pdo, $id)) {
-        $current = $_SESSION["cart"][$id] ?? 0;
-
-        if ($action === "add" || $action === "increase") {
-            $_SESSION["cart"][$id] = $current + 1;
-        } elseif ($action === "decrease") {
-            if ($current <= 1) {
-                unset($_SESSION["cart"][$id]);
-            } else {
-                $_SESSION["cart"][$id] = $current - 1;
-            }
-        } elseif ($action === "remove") {
-            unset($_SESSION["cart"][$id]);
-        }
-    }
-
-    header("Location: catalog.php");
-    exit;
-}
-
-$products = getProducts($pdo);
-
-function e($value) {
-    return htmlspecialchars((string)$value, ENT_QUOTES, "UTF-8");
-}
+// SDC310L Week 4 - Cart View
+require_once __DIR__ . "/controller.php";
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -57,7 +10,7 @@ function e($value) {
     <meta charset="UTF-8">
     <meta name="viewport"
           content="width=device-width, initial-scale=1">
-    <title>Gundam Tech Corner - Catalog</title>
+    <title>Gundam Tech Corner - Cart</title>
     <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
@@ -65,102 +18,145 @@ function e($value) {
 <header class="site-header">
     <div class="wrap header-row">
         <div>
-            <span class="eyebrow">SDC310L - WEEK 3</span>
+            <span class="eyebrow">SDC310L - WEEK 4 MVC</span>
             <h1>Gundam Tech Corner</h1>
-            <p>Online Shopping Catalog</p>
+            <p>Your Shopping Cart</p>
         </div>
 
-        <nav>
-            <a class="nav-link" href="cart.php">
-                View Cart
-            </a>
-            <a class="nav-link" href="manage_products.php">
-                Manage Products
-            </a>
-        </nav>
+        <a class="nav-link" href="catalog.php">
+            Continue Shopping
+        </a>
     </div>
 </header>
 
 <main class="wrap">
 
     <div class="page-heading">
-        <div>
-            <h2>Product Catalog</h2>
-            <p>Select products to add to your cart.</p>
+        <h2>Your Shopping Cart</h2>
+    </div>
+
+    <?php if (empty($cartSummary["items"])): ?>
+
+        <section class="empty-cart">
+            <h3>Your Cart is Empty</h3>
+            <p>Add products from the catalog.</p>
+
+            <a class="primary-link" href="catalog.php">
+                Browse Products
+            </a>
+        </section>
+
+    <?php else: ?>
+
+        <div class="cart-table-wrap">
+            <table class="cart-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Product</th>
+                        <th>Price</th>
+                        <th>Quantity</th>
+                        <th>Product Total</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                <?php foreach ($cartSummary["items"] as $item): ?>
+
+                    <tr>
+                        <td><?= (int)$item["product_id"] ?></td>
+
+                        <td><?= e($item["product_name"]) ?></td>
+
+                        <td>
+                            $<?= number_format($item["price"], 2) ?>
+                        </td>
+
+                        <td><?= $item["quantity"] ?></td>
+
+                        <td>
+                            $<?= number_format($item["line_total"], 2) ?>
+                        </td>
+
+                        <td>
+                            <form method="POST"
+                                  action="cart_action.php"
+                                  class="cart-actions">
+
+                                <input type="hidden"
+                                       name="csrf"
+                                       value="<?= e($_SESSION["csrf"]) ?>">
+
+                                <input type="hidden"
+                                       name="product_id"
+                                       value="<?= (int)$item["product_id"] ?>">
+
+                                <input type="hidden"
+                                       name="return_to"
+                                       value="cart">
+
+                                <button name="action"
+                                        value="decrease">-</button>
+
+                                <button name="action"
+                                        value="increase">+</button>
+
+                                <button name="action"
+                                        value="remove">Remove</button>
+                            </form>
+                        </td>
+                    </tr>
+
+                <?php endforeach; ?>
+                </tbody>
+            </table>
         </div>
-        <span class="count">
-            <?= count($products) ?> Products
-        </span>
-    </div>
 
-    <div class="product-grid">
+        <section class="order-summary">
+            <h3>Order Summary</h3>
 
-        <?php foreach ($products as $product): ?>
-            <?php
-                $id = (int)$product["product_id"];
-                $quantity = $_SESSION["cart"][$id] ?? 0;
-            ?>
+            <p>Total Items:
+                <strong><?= $cartSummary["count"] ?></strong>
+            </p>
 
-            <article class="product">
+            <p>Subtotal:
+                <strong>
+                    $<?= number_format($cartSummary["subtotal"], 2) ?>
+                </strong>
+            </p>
 
-                <span class="product-id">
-                    PRODUCT #<?= $id ?>
-                </span>
+            <p>Tax (5%):
+                <strong>
+                    $<?= number_format($cartSummary["tax"], 2) ?>
+                </strong>
+            </p>
 
-                <h3>
-                    <?= e($product["product_name"]) ?>
-                </h3>
+            <p>Shipping (10%):
+                <strong>
+                    $<?= number_format($cartSummary["shipping"], 2) ?>
+                </strong>
+            </p>
 
-                <p class="description">
-                    <?= e($product["description"]) ?>
-                </p>
+            <h3>
+                Order Total:
+                $<?= number_format($cartSummary["total"], 2) ?>
+            </h3>
 
-                <p class="price">
-                    $<?= number_format($product["price"], 2) ?>
-                </p>
+            <a class="primary-link" href="catalog.php">
+                Continue Shopping
+            </a>
 
-                <p class="quantity">
-                    Quantity in Cart:
-                    <strong><?= $quantity ?></strong>
-                </p>
+            <p>Checkout will be completed in Week 5.</p>
+        </section>
 
-                <form method="POST" class="cart-controls">
-                    <input type="hidden" name="csrf"
-                           value="<?= e($_SESSION["csrf"]) ?>">
-                    <input type="hidden" name="product_id"
-                           value="<?= $id ?>">
-
-                    <button name="action" value="add">
-                        Add to Cart
-                    </button>
-
-                    <button name="action" value="decrease"
-                            <?= $quantity === 0 ? "disabled" : "" ?>>
-                        -
-                    </button>
-
-                    <button name="action" value="increase">
-                        +
-                    </button>
-
-                    <button name="action" value="remove"
-                            <?= $quantity === 0 ? "disabled" : "" ?>>
-                        Remove
-                    </button>
-                </form>
-
-            </article>
-
-        <?php endforeach; ?>
-
-    </div>
+    <?php endif; ?>
 
 </main>
 
 <footer class="wrap">
-    SDC310L Course Project - Week 3
+    SDC310L Course Project - Week 4 MVC
 </footer>
 
 </body>
 </html>
-
